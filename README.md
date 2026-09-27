@@ -167,8 +167,17 @@ the invite.
 ## Build
 
 ```bash
-./gradlew lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
+
+Cloud Functions tests run separately:
+
+```bash
+cd functions && npm ci && npm test
+```
+
+GitHub Actions runs both on every push and pull request
+(`.github/workflows/ci.yml`).
 
 The APK is generated at:
 
