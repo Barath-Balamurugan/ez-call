@@ -5,6 +5,7 @@ const {
 } = require("firebase-functions/v2/firestore");
 const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {defineSecret} = require("firebase-functions/params");
 const {
   canSendIncomingInvite,
   notificationFailedUpdate,
@@ -15,11 +16,14 @@ const {
   isPendingStatus,
   resolveCallTransition,
 } = require("./call-state");
+const {fetchTurnIceServers} = require("./turn-credentials");
 
 admin.initializeApp();
 
 const CALL_INVITE_LIFETIME_MILLIS = 120_000;
 const MAX_CALL_ID_LENGTH = 180;
+const TURN_KEY_ID = defineSecret("TURN_KEY_ID");
+const TURN_KEY_API_TOKEN = defineSecret("TURN_KEY_API_TOKEN");
 
 function requiredString(value, fieldName, maxLength = 200) {
   const normalized = String(value || "").trim();
@@ -174,6 +178,26 @@ exports.createCallInvite = onCall({timeoutSeconds: 15}, async (request) => {
     return {callId, status: "ringing", stateRevision: 0};
   });
 });
+
+exports.getIceServers = onCall(
+    {timeoutSeconds: 10, secrets: [TURN_KEY_ID, TURN_KEY_API_TOKEN]},
+    async (request) => {
+      if (!request.auth || !request.auth.uid) {
+        throw new HttpsError("unauthenticated", "Sign in before starting a call.");
+      }
+
+      try {
+        // Response shape is unchanged from the previous coturn implementation, so the
+        // Android client needs no matching release to pick this up.
+        return await fetchTurnIceServers(TURN_KEY_ID.value(), TURN_KEY_API_TOKEN.value());
+      } catch (error) {
+        // Without a relay, calls between two symmetric NATs cannot connect at all, so
+        // this is worth an error rather than a quiet fallback to STUN.
+        console.error("Could not mint TURN credentials", error);
+        throw new HttpsError("unavailable", "TURN relay credentials are unavailable.");
+      }
+    },
+);
 
 exports.transitionCallState = onCall({timeoutSeconds: 15}, async (request) => {
   if (!request.auth || !request.auth.uid) {

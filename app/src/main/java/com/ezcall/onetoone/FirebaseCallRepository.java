@@ -75,11 +75,17 @@ final class FirebaseCallRepository {
         FirebaseFunctions.getInstance()
                 .getHttpsCallable("getIceServers")
                 .call()
-                .addOnSuccessListener(result -> listener.onIceServersLoaded(
-                        iceServersFromCallableResult(result.getData())
-                ))
+                .addOnSuccessListener(result -> {
+                    List<IceServerConfiguration> iceServers =
+                            iceServersFromCallableResult(result.getData());
+                    Log.i(TAG, "Loaded " + iceServers.size() + " TURN relay entries.");
+                    listener.onIceServersLoaded(iceServers);
+                })
                 .addOnFailureListener(error -> {
-                    Log.i(TAG, "TURN relay credentials unavailable; using STUN only.", error);
+                    // Without a relay, two peers behind symmetric NAT or carrier-grade NAT
+                    // cannot connect at all, so this is a call-breaking failure rather than
+                    // the minor degradation the old log level implied.
+                    Log.w(TAG, "TURN relay credentials unavailable; using STUN only.", error);
                     listener.onIceServersLoaded(Collections.emptyList());
                 });
     }

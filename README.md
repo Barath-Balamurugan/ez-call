@@ -8,7 +8,7 @@ not use the doctor group-call workflow, Pi signaling backend, or Janus.
 ```text
 App name: EZ Call
 Package ID: com.ezcall.onetoone
-Version: 1.84 (85)
+Version: 2.02 (102)
 ```
 
 This application must use its own Firebase project and Firestore database. Do
@@ -215,6 +215,28 @@ support incoming calls and ringtone playback while the receiving app is open.
 True background/closed-app notifications require deploying that function or
 using another trusted server to send the high-priority FCM data message. Users
 must also allow Notifications on Android 13 and newer.
-# EZ Call
 
-> Current Android build: `1.63 (64)`.
+## TURN relay for reliable calls
+
+Direct WebRTC calls cannot traverse every Wi-Fi or mobile network: two peers
+behind symmetric or carrier-grade NAT need a relay. EZ Call uses Cloudflare
+Realtime TURN. The `getIceServers` callable mints one-hour relay credentials
+for signed-in users, and the Cloudflare API token never leaves the server.
+
+1. Create a Cloudflare Realtime TURN key and note its key ID and API token.
+2. Store both as Firebase secrets:
+
+   ```bash
+   firebase functions:secrets:set TURN_KEY_ID
+   firebase functions:secrets:set TURN_KEY_API_TOKEN
+   ```
+
+3. Deploy the functions:
+
+   ```bash
+   firebase deploy --only functions
+   ```
+
+Set both secrets before deploying. If the lookup fails or takes longer than
+8 seconds, the app starts the call on STUN only and logs a warning; calls
+between two restrictive networks will not connect in that state.

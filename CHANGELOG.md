@@ -5,7 +5,8 @@
 - Resolve login email from Firebase Authentication and linked providers when loading a calling profile, including profiles with no public email field.
 - Show national significant phone digits beside the country code without reintroducing a domestic trunk prefix; preserve significant zeros.
 - End initial media setup after 35 seconds with an actionable error instead of waiting indefinitely. Existing reconnection handling remains separate.
-- Network-dependent media failures still require TURN relay configuration and two-device verification; the current client has only STUN servers.
+- Added TURN relay support. The `getIceServers` Cloud Function mints one-hour Cloudflare TURN credentials, and the client waits up to 8 seconds for them before starting on STUN only. Two-device verification across restrictive networks is still pending.
+- Fixed a race where a late call-status update during the ICE-server lookup could rebuild the call screen (leaving video black) or mark an answered call as missed.
 
 ## 2.01 - 2026-09-03
 

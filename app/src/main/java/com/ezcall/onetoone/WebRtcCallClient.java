@@ -484,7 +484,10 @@ final class WebRtcCallClient {
 
             @Override
             public void onSelectedCandidatePairChanged(CandidatePairChangeEvent event) {
-                Log.d(TAG, "Selected candidate pair changed.");
+                // The one log that answers "is this call relayed?" -- a local or remote
+                // type of "relay" means TURN is carrying the media.
+                Log.i(TAG, "Selected candidate pair: local=" + candidateSummary(event.local)
+                        + " remote=" + candidateSummary(event.remote));
             }
 
             @Override

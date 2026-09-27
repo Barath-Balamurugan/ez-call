@@ -5,7 +5,7 @@
 - Login email comes from the authenticated Firebase user, with linked-provider email as fallback. Do not overwrite it with a missing email from the public calling profile or publish it to the contacts collection.
 - A separate country-code field must show national significant digits, not NATIONAL formatting with a domestic trunk prefix. Preserve significant leading zeros (for example Italy) and continue saving E.164.
 - Android now limits initial media connection setup to 35 seconds after local media starts. On timeout it ends the invite, releases media, and displays a connection error. Connected calls retain the existing reconnect timeout.
-- Android still configures only STUN. TURN credentials/infrastructure and cross-network device testing remain necessary to address networks that cannot establish a direct media path.
+- Android now calls the authenticated `getIceServers` callable before starting WebRTC and adds the returned relays to its STUN servers. It waits up to 8 seconds, then starts on STUN only. iOS should call the same function; it returns `{iceServers: [{urls, username, credential}], expiresAtSeconds}` with only `turn:`/`turns:` URLs. Cross-network device testing is still pending.
 
 This file records Android behavior that should be considered when maintaining
 the separate iPhone application.

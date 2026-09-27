@@ -9,6 +9,7 @@ app/google-services.*.backup.json
 .firebaserc.*.backup
 firebase-debug.log
 firebase-debug.*.log
+functions/.env*
 *service-account*.json
 *.iml
 .DS_Store

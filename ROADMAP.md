@@ -5,9 +5,13 @@ refer to the same improvement.
 
 ## Reliability
 
-1. **TURN support** - Pending
-   - Add an authenticated coturn service with temporary credentials.
-   - Support UDP plus TCP/TLS fallback for restrictive networks.
+1. **TURN support** - Application support implemented; deployment pending
+   - The `getIceServers` callable mints authenticated, one-hour Cloudflare TURN
+     credentials.
+   - The app accepts UDP, TCP, and TLS relay URLs and falls back to STUN only
+     when the lookup fails or takes longer than 8 seconds.
+   - Set the `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` Firebase secrets before
+     releasing this feature.
 
 2. **Automatic WebRTC reconnection** - Implemented on Android
    - Show a Reconnecting state after network interruption.
