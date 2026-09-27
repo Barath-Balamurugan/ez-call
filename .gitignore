@@ -3,6 +3,7 @@
 build/
 local.properties
 app/build/
+app/release/
 app/google-services.json
 app/google-services.*.backup.json
 .firebaserc
@@ -10,6 +11,7 @@ app/google-services.*.backup.json
 firebase-debug.log
 firebase-debug.*.log
 functions/.env*
+functions/node_modules/
 *service-account*.json
 *.iml
 .DS_Store
