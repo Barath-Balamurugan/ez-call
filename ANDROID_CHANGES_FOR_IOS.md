@@ -1,7 +1,87 @@
 # Android Changes To Mirror On iOS
 
+## Testing follow-up: profile identity and initial media setup
+
+- Login email comes from the authenticated Firebase user, with linked-provider email as fallback. Do not overwrite it with a missing email from the public calling profile or publish it to the contacts collection.
+- A separate country-code field must show national significant digits, not NATIONAL formatting with a domestic trunk prefix. Preserve significant leading zeros (for example Italy) and continue saving E.164.
+- Android now limits initial media connection setup to 35 seconds after local media starts. On timeout it ends the invite, releases media, and displays a connection error. Connected calls retain the existing reconnect timeout.
+- Android still configures only STUN. TURN credentials/infrastructure and cross-network device testing remain necessary to address networks that cannot establish a direct media path.
+
 This file records Android behavior that should be considered when maintaining
 the separate iPhone application.
+
+## 2026-09-03 - Play signing configuration correction
+
+- Registered the certificate actually used by Google Play to sign the installed
+  Android app, then refreshed `google-services.json`.
+- Android app version is 2.01 (101).
+
+### Suggested iOS equivalent
+
+- No iOS application change is required. Keep the production iOS bundle ID and
+  signing configuration registered with Firebase and Google authentication.
+
+## 2026-08-27 - Independent Google sign-in compatibility fallback
+
+- Android still uses Credential Manager for the normal Google button flow.
+- If Google Play services returns account reauthentication failure or no usable
+  credential, Android opens a separate Google Identity account chooser instead
+  of retrying Credential Manager.
+- The compatibility chooser is attempted once and feeds its Google ID token into
+  the same Firebase Auth and profile-completion behavior.
+- Android app version is 2.00 (100).
+
+### Suggested iOS equivalent
+
+- Keep the standard Google Sign-In SDK flow. If its account selection state is
+  stale, provide one bounded fresh account-selection attempt while preserving
+  the existing Firebase and profile-completion contract.
+
+## 2026-08-26 - Google sign-in fallback for Play builds
+
+- Android still starts with Credential Manager's explicit Google button flow.
+- If that flow returns `[16] Account reauth failed`, Android clears stale
+  credential state and makes one fallback request using the standard Google
+  ID-token account selector instead of repeating the failed request.
+- The fallback shows all device Google accounts, disables auto-selection, and
+  continues through the existing Firebase Auth and profile-completion flow.
+- Android app version is 1.99 (99).
+
+### Suggested iOS equivalent
+
+- Keep the normal Google Sign-In SDK flow, but provide one bounded alternate
+  account-selection attempt when the provider reports account reauthentication
+  failure. Reuse the same Firebase Auth and profile-completion contract.
+
+## 2026-08-23 - Recover stale Google credential state
+
+- When Google Credential Manager returns `[16] Account reauth failed`, Android
+  clears cached credential-selection state and retries the explicit Google
+  sign-in flow once.
+- The retry is limited to one attempt so configuration failures remain visible.
+- Android app version is 1.98 (98).
+
+### Suggested iOS equivalent
+
+- If the Google Sign-In SDK reports stale credential state, clear that SDK's
+  cached sign-in state and retry once. Do not retry user cancellation.
+
+## 2026-08-23 - Harden the Play Google sign-in flow
+
+- Updated Android Credential Manager and its Google Play services integration
+  from 1.3.0 to stable 1.6.0 after Play-installed builds returned `[16] Account
+  reauth failed` for every selected Google account.
+- Updated the Google ID library from 1.1.1 to stable 1.2.0.
+- Validate the generated Web OAuth client ID before opening Google sign-in.
+- Log the failing stage separately: account picker, ID-token parsing, Firebase
+  authentication, or Firestore profile loading.
+- Android app version is 1.97 (97).
+
+### Suggested iOS equivalent
+
+- Keep the Google Sign-In SDK current, retain equivalent stage-specific
+  diagnostics, and verify provider sign-in with the production App Store
+  signing configuration before each release.
 
 ## 2026-08-22 - Explicit Google sign-in button flow
 

@@ -1,5 +1,58 @@
 # Change Log
 
+## Unreleased - testing follow-up
+
+- Resolve login email from Firebase Authentication and linked providers when loading a calling profile, including profiles with no public email field.
+- Show national significant phone digits beside the country code without reintroducing a domestic trunk prefix; preserve significant zeros.
+- End initial media setup after 35 seconds with an actionable error instead of waiting indefinitely. Existing reconnection handling remains separate.
+- Network-dependent media failures still require TURN relay configuration and two-device verification; the current client has only STUN servers.
+
+## 2.01 - 2026-09-03
+
+- Refreshed the Firebase Android configuration after registering the exact
+  SHA-1 and SHA-256 certificates used by the Google Play-installed app.
+- Prepared a new Play testing bundle so Google sign-in and phone verification
+  can be validated with the corrected signing configuration.
+
+## 2.00 - 2026-08-27
+
+- Kept Credential Manager as the primary Continue with Google implementation.
+- Replaced the Credential Manager-to-Credential Manager retry with an independent
+  Google Identity account chooser when Play services reports account
+  reauthentication failure or no usable credential.
+- Both Google paths pass the returned ID token through the same Firebase Auth and
+  new-user profile-completion flow.
+
+## 1.99 - 2026-08-26
+
+- Replaced the ineffective repeat of the explicit Google sign-in request after
+  Credential Manager `[16] Account reauth failed` with Firebase's standard
+  Google ID-token account-selection request.
+- The fallback includes all device Google accounts, disables auto-selection,
+  and retains the same Web OAuth client ID and Firebase authentication flow.
+
+## 1.98 - 2026-08-23
+
+- Added one automatic recovery attempt for Credential Manager `[16] Account
+  reauth failed` errors. EZ Call clears stale Google credential-selection state
+  and retries once without creating a retry loop.
+
+## 1.97 - 2026-08-23
+
+- Updated the Google ID library from 1.1.1 to the current stable 1.2.0
+  release for the Play-distributed Google account flow.
+- Added an early Web OAuth client-ID validation so a broken release
+  configuration fails with a precise setup message.
+- Added stage-specific Google sign-in diagnostics for Credential Manager,
+  token parsing, Firebase authentication, and profile loading failures.
+
+## 1.96 - 2026-08-23
+
+- Updated Android Credential Manager and its Google Play services integration
+  from 1.3.0 to the current stable 1.6.0 release.
+- This targets the `[16] Account reauth failed` error that occurred after Play
+  users selected any Google account in the explicit sign-in flow.
+
 ## 1.93 - 2026-08-22
 
 - Fixed Continue with Google for Play-distributed builds by using Credential
