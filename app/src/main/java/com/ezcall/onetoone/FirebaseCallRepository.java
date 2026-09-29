@@ -2,6 +2,7 @@ package com.ezcall.onetoone;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.google.android.gms.tasks.Task;
@@ -15,6 +16,7 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.SetOptions;
 import com.google.firebase.functions.FirebaseFunctions;
@@ -24,8 +26,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class FirebaseCallRepository {
     private static final String TAG = "FirebaseCalls";
@@ -430,44 +435,22 @@ final class FirebaseCallRepository {
                 .addOnFailureListener(listener::onFailure);
     }
 
-    static ListenerRegistration listenForRegisteredUsers(Context context, UserProfilesListener listener) {
+    /**
+     * Profiles of the registered users in the device's address book. Nothing loads
+     * until the caller passes the address book to {@link RegisteredContactsSubscription#updateContacts}.
+     */
+    static RegisteredContactsSubscription subscribeToRegisteredContacts(
+            Context context,
+            UserProfilesListener listener
+    ) {
         if (!isConfigured(context)) {
             Log.w(TAG, "Firebase is not configured yet. Add app/google-services.json to load users.");
             return null;
         }
-
-        String currentPhoneNumber = normalizePhoneNumber(currentPhoneNumberOrFallback(context));
-        return FirebaseFirestore.getInstance()
-                .collection("users")
-                .addSnapshotListener((snapshot, error) -> {
-                    if (error != null) {
-                        listener.onProfilesChanged(Collections.emptyList(), error);
-                        return;
-                    }
-                    if (snapshot == null) {
-                        listener.onProfilesChanged(Collections.emptyList(), null);
-                        return;
-                    }
-
-                    List<UserProfile> profiles = new ArrayList<>();
-                    for (DocumentSnapshot document : snapshot.getDocuments()) {
-                        try {
-                            UserProfile profile = profileFromDocument(document);
-                            String skipReason = userProfileSkipReason(profile, currentPhoneNumber);
-                            if (!skipReason.isEmpty()) {
-                                Log.i(TAG, "Skipping user " + document.getId() + ": " + skipReason);
-                                continue;
-                            }
-                            profiles.add(profile);
-                        } catch (RuntimeException exception) {
-                            Log.w(TAG, "Skipping malformed user document " + document.getId(), exception);
-                        }
-                    }
-
-                    Log.i(TAG, "Loaded " + snapshot.size() + " user documents, showing " + profiles.size() + " contacts");
-                    Collections.sort(profiles, Comparator.comparing(profile -> profile.displayName.toLowerCase()));
-                    listener.onProfilesChanged(profiles, null);
-                });
+        return new RegisteredContactsSubscription(
+                normalizePhoneNumber(currentPhoneNumberOrFallback(context)),
+                listener
+        );
     }
 
     static Task<Void> createOutgoingCallInvite(
@@ -795,6 +778,26 @@ final class FirebaseCallRepository {
         return phoneNumber.replaceAll("[^0-9]", "");
     }
 
+    private static Set<String> profileIdsFromCallableResult(Object resultData) {
+        if (!(resultData instanceof Map)) {
+            return Collections.emptySet();
+        }
+        Object values = ((Map<?, ?>) resultData).get("profileIds");
+        if (!(values instanceof List)) {
+            return Collections.emptySet();
+        }
+
+        Set<String> profileIds = new HashSet<>();
+        for (Object value : (List<?>) values) {
+            String profileId = valueOrDefault(value, "").trim();
+            // A slash would turn the ID into a path and throw when building the reference.
+            if (!profileId.isEmpty() && !profileId.contains("/")) {
+                profileIds.add(profileId);
+            }
+        }
+        return profileIds;
+    }
+
     private static List<IceServerConfiguration> iceServersFromCallableResult(Object resultData) {
         if (!(resultData instanceof Map)) {
             return Collections.emptyList();
@@ -1032,6 +1035,158 @@ final class FirebaseCallRepository {
 
     interface UserProfilesListener {
         void onProfilesChanged(List<UserProfile> profiles, Exception error);
+    }
+
+    /**
+     * Live profiles for the registered users in one address book.
+     *
+     * The matchContacts function decides which profiles those are, so the device never
+     * reads the whole users collection; this then listens to just those documents.
+     * Use from the main thread only.
+     */
+    static final class RegisteredContactsSubscription implements ListenerRegistration {
+        // Someone who registers after the last match only appears on the next one, so
+        // match again this often even when the address book is unchanged.
+        private static final long REMATCH_INTERVAL_MILLIS = 5 * 60_000L;
+
+        private final String currentPhoneNumber;
+        private final UserProfilesListener listener;
+        private final Map<String, ListenerRegistration> profileRegistrations = new HashMap<>();
+        private final Map<String, UserProfile> profilesById = new HashMap<>();
+        private final Set<String> awaitingFirstSnapshot = new HashSet<>();
+        private Set<String> matchedContactNumbers;
+        private long matchedAtMillis;
+        private int matchGeneration;
+        private boolean delivered;
+        private boolean removed;
+
+        private RegisteredContactsSubscription(String currentPhoneNumber, UserProfilesListener listener) {
+            this.currentPhoneNumber = currentPhoneNumber;
+            this.listener = listener;
+        }
+
+        /** Call each time the address book is read; it only re-matches when needed. */
+        void updateContacts(Set<String> deviceContactNumbers) {
+            if (removed) {
+                return;
+            }
+            long nowMillis = SystemClock.elapsedRealtime();
+            if (deviceContactNumbers.equals(matchedContactNumbers)
+                    && nowMillis - matchedAtMillis < REMATCH_INTERVAL_MILLIS) {
+                return;
+            }
+            matchedContactNumbers = new HashSet<>(deviceContactNumbers);
+            matchedAtMillis = nowMillis;
+            int generation = ++matchGeneration;
+            if (deviceContactNumbers.isEmpty()) {
+                listenToProfiles(Collections.emptySet());
+                return;
+            }
+
+            Map<String, Object> request = new HashMap<>();
+            request.put("phoneNumbers", new ArrayList<>(deviceContactNumbers));
+            FirebaseFunctions.getInstance()
+                    .getHttpsCallable("matchContacts")
+                    .call(request)
+                    .addOnSuccessListener(result -> {
+                        if (!removed && generation == matchGeneration) {
+                            listenToProfiles(profileIdsFromCallableResult(result.getData()));
+                        }
+                    })
+                    .addOnFailureListener(error -> {
+                        if (removed || generation != matchGeneration) {
+                            return;
+                        }
+                        // Retry on the next address-book read instead of waiting out the interval.
+                        matchedContactNumbers = null;
+                        if (delivered) {
+                            // A failed refresh should not blank a contact list that is still valid.
+                            Log.w(TAG, "Could not refresh registered contacts.", error);
+                            return;
+                        }
+                        Log.e(TAG, "Could not match registered contacts.", error);
+                        listener.onProfilesChanged(Collections.emptyList(), error);
+                    });
+        }
+
+        private void listenToProfiles(Set<String> profileIds) {
+            Iterator<Map.Entry<String, ListenerRegistration>> entries =
+                    profileRegistrations.entrySet().iterator();
+            while (entries.hasNext()) {
+                Map.Entry<String, ListenerRegistration> entry = entries.next();
+                if (!profileIds.contains(entry.getKey())) {
+                    entry.getValue().remove();
+                    entries.remove();
+                    profilesById.remove(entry.getKey());
+                    awaitingFirstSnapshot.remove(entry.getKey());
+                }
+            }
+
+            FirebaseFirestore db = FirebaseFirestore.getInstance();
+            for (String profileId : profileIds) {
+                if (profileRegistrations.containsKey(profileId)) {
+                    continue;
+                }
+                awaitingFirstSnapshot.add(profileId);
+                profileRegistrations.put(profileId, db.collection("users")
+                        .document(profileId)
+                        .addSnapshotListener((snapshot, error) ->
+                                onProfileSnapshot(profileId, snapshot, error)));
+            }
+            deliverWhenComplete();
+        }
+
+        private void onProfileSnapshot(
+                String profileId,
+                DocumentSnapshot snapshot,
+                FirebaseFirestoreException error
+        ) {
+            if (removed || !profileRegistrations.containsKey(profileId)) {
+                return;
+            }
+            profilesById.remove(profileId);
+            if (error != null) {
+                Log.w(TAG, "Could not load user " + profileId, error);
+            } else if (snapshot != null && snapshot.exists()) {
+                try {
+                    UserProfile profile = profileFromDocument(snapshot);
+                    String skipReason = userProfileSkipReason(profile, currentPhoneNumber);
+                    if (skipReason.isEmpty()) {
+                        profilesById.put(profileId, profile);
+                    } else {
+                        Log.i(TAG, "Skipping user " + profileId + ": " + skipReason);
+                    }
+                } catch (RuntimeException exception) {
+                    Log.w(TAG, "Skipping malformed user document " + profileId, exception);
+                }
+            }
+            awaitingFirstSnapshot.remove(profileId);
+            deliverWhenComplete();
+        }
+
+        private void deliverWhenComplete() {
+            // Hold back until every newly matched profile has loaded, so the contact
+            // grid fills in once rather than one card at a time.
+            if (!awaitingFirstSnapshot.isEmpty()) {
+                return;
+            }
+            List<UserProfile> profiles = new ArrayList<>(profilesById.values());
+            Collections.sort(profiles, Comparator.comparing(profile -> profile.displayName.toLowerCase()));
+            Log.i(TAG, "Showing " + profiles.size() + " registered contacts");
+            delivered = true;
+            listener.onProfilesChanged(profiles, null);
+        }
+
+        @Override
+        public void remove() {
+            removed = true;
+            for (ListenerRegistration registration : profileRegistrations.values()) {
+                registration.remove();
+            }
+            profileRegistrations.clear();
+            profilesById.clear();
+            awaitingFirstSnapshot.clear();
+        }
     }
 
     static final class UserProfile {

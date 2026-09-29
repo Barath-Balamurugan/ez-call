@@ -16,6 +16,12 @@ const {
   isPendingStatus,
   resolveCallTransition,
 } = require("./call-state");
+const {
+  MAX_CONTACT_NUMBERS,
+  PROFILE_MATCH_FIELDS,
+  contactIndex,
+  matchingProfileIds,
+} = require("./contact-match");
 const {fetchTurnIceServers} = require("./turn-credentials");
 
 admin.initializeApp();
@@ -198,6 +204,35 @@ exports.getIceServers = onCall(
       }
     },
 );
+
+exports.matchContacts = onCall({timeoutSeconds: 30}, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "Sign in before loading contacts.");
+  }
+  const phoneNumbers = (request.data || {}).phoneNumbers;
+  if (!Array.isArray(phoneNumbers) || phoneNumbers.length > MAX_CONTACT_NUMBERS) {
+    throw new HttpsError(
+        "invalid-argument",
+        `phoneNumbers must be an array of at most ${MAX_CONTACT_NUMBERS} numbers.`,
+    );
+  }
+
+  // The caller's address book is used only for this lookup: never log or store it.
+  const index = contactIndex(phoneNumbers);
+  if (index.exact.size === 0) {
+    return {profileIds: []};
+  }
+
+  // Firestore cannot match on the last ten digits, so this reads every profile
+  // (photos excluded) on each call. That is fine at the current size; past a few
+  // thousand users, store the ten-digit suffix on each profile and query it instead.
+  const snapshot = await admin.firestore()
+      .collection("users")
+      .select(...PROFILE_MATCH_FIELDS)
+      .get();
+  const profiles = snapshot.docs.map((doc) => ({id: doc.id, data: doc.data()}));
+  return {profileIds: matchingProfileIds(index, profiles, request.auth.uid)};
+});
 
 exports.transitionCallState = onCall({timeoutSeconds: 15}, async (request) => {
   if (!request.auth || !request.auth.uid) {

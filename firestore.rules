@@ -24,9 +24,12 @@ service cloud.firestore {
     }
 
     match /users/{phoneNumber} {
-      // Authenticated users need contact profiles for local address-book matching.
+      // A profile can be read by its number, but only your own can be found by
+      // query. Address-book matching goes through the matchContacts function, so
+      // no client can list every registered user's number.
       // Email addresses and device tokens are deliberately not stored here.
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.uid == request.auth.uid;
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.normalizedPhoneNumber == phoneNumber

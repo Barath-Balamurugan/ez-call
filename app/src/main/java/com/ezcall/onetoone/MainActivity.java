@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     static final String EXTRA_END_CURRENT_AND_ACCEPT = "end_current_and_accept";
     static final String EXTRA_INCOMING_NOTIFICATION_ID = "incoming_notification_id";
 
-    private ListenerRegistration usersRegistration;
+    private FirebaseCallRepository.RegisteredContactsSubscription usersRegistration;
     private ListenerRegistration callHistoryRegistration;
     private LinearLayout contactsContainer;
     private LinearLayout navigationBar;
@@ -881,7 +881,7 @@ public class MainActivity extends Activity {
     }
 
     private void listenForRegisteredUsers() {
-        usersRegistration = FirebaseCallRepository.listenForRegisteredUsers(
+        usersRegistration = FirebaseCallRepository.subscribeToRegisteredContacts(
                 this,
                 (profiles, error) -> {
                     firebaseProfilesLoaded = true;
@@ -902,6 +902,8 @@ public class MainActivity extends Activity {
             loadingContacts = false;
             contactStatusMessage = "Firebase is not configured, so contacts cannot load.";
             renderContacts(currentQuery);
+        } else if (deviceContactsLoaded) {
+            usersRegistration.updateContacts(deviceContactNumbers);
         }
     }
 
@@ -1044,6 +1046,9 @@ public class MainActivity extends Activity {
                 deviceContactNumbers = new HashSet<>(snapshot.phoneNumbers);
                 deviceContactNames = new HashMap<>(snapshot.displayNamesByNumber);
                 deviceContactsLoaded = true;
+                if (usersRegistration != null) {
+                    usersRegistration.updateContacts(deviceContactNumbers);
+                }
                 applyContactFilter();
             });
         });

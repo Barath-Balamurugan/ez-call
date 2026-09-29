@@ -156,9 +156,10 @@ The ten planned production improvements are tracked in
    firebase deploy --only functions
    ```
 
-The deployed rules require Firebase Authentication. Signed-in users can read
-calling profiles for local address-book matching but can write only their own
-profile. New profile creation also requires the profile phone number to match
+The deployed rules require Firebase Authentication. Signed-in users can read a
+calling profile by its phone number but cannot list the `users` collection;
+address-book matching goes through the `matchContacts` function. Users can write
+only their own profile. New profile creation also requires the profile phone number to match
 the SMS-verified phone number linked to the Firebase account. FCM tokens are
 private to `userDevices/{uid}`, and call invites plus
 WebRTC signaling are available only to the caller and callee UIDs recorded on
@@ -176,7 +177,14 @@ Cloud Functions tests run separately:
 cd functions && npm ci && npm test
 ```
 
-GitHub Actions runs both on every push and pull request
+The Firestore rules tests run against the emulator and need Java 21 and the
+Firebase CLI:
+
+```bash
+cd functions && npm run test:rules
+```
+
+GitHub Actions runs all three on every push and pull request
 (`.github/workflows/ci.yml`).
 
 The APK is generated at:
@@ -207,14 +215,31 @@ payload.
 
 ## Contacts access
 
-The app requests Android `READ_CONTACTS` permission. The main screen intersects
-phone numbers from the device address book with registered profiles in the
-Firestore `users` collection. It does not upload the device address book. If
+The app requests Android `READ_CONTACTS` permission. To find which contacts use
+EZ Call, it sends the phone numbers from the address book (not names or other
+contact details) to the `matchContacts` Cloud Function. The function compares
+them with registered profiles, returns only the matching profile IDs, and does
+not log or store the numbers. The app then listens only to those profiles. If
 permission is denied, no registered users are displayed or callable from the
 main screen.
 
 For production distribution, disclose contacts access in the privacy policy
-and complete the applicable Google Play Data safety declarations.
+and complete the applicable Google Play Data safety declarations. Contact
+phone numbers leave the device for this lookup, so declare them as collected
+and processed ephemerally.
+
+### Rolling out contact matching
+
+Builds before `matchContacts` read the whole `users` collection, which the
+current rules refuse. Deploy in this order so no installed app loses its
+contact list:
+
+1. Deploy the function: `firebase deploy --only functions`.
+2. Release the Android and iOS apps that use it.
+3. Once older installs have updated, deploy the rules:
+   `firebase deploy --only firestore:rules`.
+
+Until step 3, any signed-in user can still list every profile.
 
 ## Optional background ringing
 

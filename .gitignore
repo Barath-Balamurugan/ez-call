@@ -10,6 +10,7 @@ app/google-services.*.backup.json
 .firebaserc.*.backup
 firebase-debug.log
 firebase-debug.*.log
+firestore-debug.log
 functions/.env*
 functions/node_modules/
 *service-account*.json

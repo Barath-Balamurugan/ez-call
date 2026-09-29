@@ -2,6 +2,7 @@
 
 ## Unreleased - testing follow-up
 
+- Stopped every signed-in user from being able to download all registered phone numbers and names. The app now sends its contacts' phone numbers to a new `matchContacts` Cloud Function, which returns only the matching profiles, and listens to just those. The Firestore rules no longer allow listing the `users` collection; deploy them only after this build is out (see README).
 - Resolve login email from Firebase Authentication and linked providers when loading a calling profile, including profiles with no public email field.
 - Show national significant phone digits beside the country code without reintroducing a domestic trunk prefix; preserve significant zeros.
 - End initial media setup after 35 seconds with an actionable error instead of waiting indefinitely. Existing reconnection handling remains separate.
