@@ -1,12 +1,13 @@
 # Android Changes To Mirror On iOS
 
-## Testing follow-up: profile identity and initial media setup
+## 2026-09-30 - Contact matching, TURN relay, profile identity, and initial media setup
 
 - Android no longer reads the whole `users` collection. It sends the address book's digit-only phone numbers as `{phoneNumbers: [...]}` to the `matchContacts` callable, which returns `{profileIds: [...]}` (profile document IDs) using the existing rule: exact number, or the same last ten digits. Android then listens to only those documents, matches again when the address book changes or every five minutes, and still applies its local contact and hidden-profile filters. **iOS must make the same change before the new Firestore rules are deployed**; those rules refuse listing `users`, so a whole-collection read will fail.
 - Login email comes from the authenticated Firebase user, with linked-provider email as fallback. Do not overwrite it with a missing email from the public calling profile or publish it to the contacts collection.
 - A separate country-code field must show national significant digits, not NATIONAL formatting with a domestic trunk prefix. Preserve significant leading zeros (for example Italy) and continue saving E.164.
 - Android now limits initial media connection setup to 35 seconds after local media starts. On timeout it ends the invite, releases media, and displays a connection error. Connected calls retain the existing reconnect timeout.
 - Android now calls the authenticated `getIceServers` callable before starting WebRTC and adds the returned relays to its STUN servers. It waits up to 8 seconds, then starts on STUN only. iOS should call the same function; it returns `{iceServers: [{urls, username, credential}], expiresAtSeconds}` with only `turn:`/`turns:` URLs. Cross-network device testing is still pending.
+- Android app version is 2.03 (103).
 
 This file records Android behavior that should be considered when maintaining
 the separate iPhone application.

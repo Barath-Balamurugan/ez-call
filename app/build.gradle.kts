@@ -20,8 +20,8 @@ android {
         applicationId = "com.ezcall.onetoone"
         minSdk = 26
         targetSdk = 36
-        versionCode = 102
-        versionName = "2.02"
+        versionCode = 103
+        versionName = "2.03"
 
         if (!hasGoogleServices) {
             resValue("string", "default_web_client_id", "")

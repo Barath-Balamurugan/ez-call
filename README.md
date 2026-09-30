@@ -8,7 +8,7 @@ not use the doctor group-call workflow, Pi signaling backend, or Janus.
 ```text
 App name: EZ Call
 Package ID: com.ezcall.onetoone
-Version: 2.02 (102)
+Version: 2.03 (103)
 ```
 
 This application must use its own Firebase project and Firestore database. Do
