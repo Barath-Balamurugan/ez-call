@@ -18,8 +18,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-import com.google.firebase.firestore.ListenerRegistration;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -35,7 +33,7 @@ public class SettingsActivity extends Activity {
 
     private final ExecutorService contactsExecutor = Executors.newSingleThreadExecutor();
     private final List<FirebaseCallRepository.UserProfile> registeredProfiles = new ArrayList<>();
-    private ListenerRegistration usersRegistration;
+    private FirebaseCallRepository.RegisteredContactsSubscription usersRegistration;
     private TextView prioritySummary;
     private TextView languageValue;
     private TextView appearanceValue;
@@ -348,11 +346,14 @@ public class SettingsActivity extends Activity {
                 deviceContactNumbers = new HashSet<>(snapshot.phoneNumbers);
                 deviceContactNames = new HashMap<>(snapshot.displayNamesByNumber);
                 deviceContactsLoaded = true;
+                if (usersRegistration != null) {
+                    usersRegistration.updateContacts(deviceContactNumbers);
+                }
                 updatePriorityContactAvailability();
             });
         });
 
-        usersRegistration = FirebaseCallRepository.listenForRegisteredUsers(
+        usersRegistration = FirebaseCallRepository.subscribeToRegisteredContacts(
                 this,
                 (profiles, error) -> {
                     usersLoaded = true;

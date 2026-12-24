@@ -61,6 +61,9 @@ public class VideoCallActivity extends ComponentActivity {
     private static final int MEDIA_PERMISSION_REQUEST = 42;
     private static final long CALL_CONTROLS_AUTO_HIDE_MILLIS = 3000L;
     private static final long OUTGOING_CALL_TIMEOUT_MILLIS = 120_000L;
+    // Generous on purpose: a Cloud Functions cold start routinely takes several seconds,
+    // and starting without a relay is far worse than a slightly slower connect.
+    private static final long ICE_SERVER_LOOKUP_TIMEOUT_MILLIS = 8_000L;
     private static final long SCREEN_WAKE_RECHECK_MILLIS = 350L;
     private static final long SCREEN_WAKE_FINAL_RECHECK_MILLIS = 1000L;
 
@@ -371,12 +374,12 @@ public class VideoCallActivity extends ComponentActivity {
                     if (finalStatusWritten) {
                         return;
                     }
-                    if ("answered".equals(status) && !incomingCall && !webRtcStarted) {
+                    if ("answered".equals(status) && !incomingCall && !connectingOrConnected()) {
                         uiHandler.removeCallbacks(outgoingCallTimeoutRunnable);
                         showConnectedCall();
                     } else if ("delivered".equals(status)
                             && !incomingCall
-                            && !webRtcStarted) {
+                            && !connectingOrConnected()) {
                         showOutgoingRingingState();
                     } else if ("declined".equals(status)) {
                         uiHandler.removeCallbacks(outgoingCallTimeoutRunnable);
@@ -494,6 +497,11 @@ public class VideoCallActivity extends ComponentActivity {
     }
 
     private void beginCall() {
+        if (connectingOrConnected()) {
+            // Rebuilding the waiting screen now would discard the connected stage and
+            // strand a pending WebRTC start on its detached renderers.
+            return;
+        }
         try {
             if (incomingCall) {
                 showIncomingCallScreen();
@@ -536,6 +544,16 @@ public class VideoCallActivity extends ComponentActivity {
         uiHandler.postDelayed(outgoingCallTimeoutRunnable, OUTGOING_CALL_TIMEOUT_MILLIS);
     }
 
+    /**
+     * True once the connected stage has been built, including the window where the
+     * ICE-server lookup is still pending and {@code webRtcStarted} has not flipped yet.
+     * Anything that would rebuild or tear down the call UI must check this, not
+     * {@code webRtcStarted} alone.
+     */
+    private boolean connectingOrConnected() {
+        return webRtcStarted || webRtcStarting;
+    }
+
     private void showIncomingCallScreen() {
         showCallWaitingScreen(true);
     }
@@ -571,12 +589,17 @@ public class VideoCallActivity extends ComponentActivity {
     }
 
     private void handleOutgoingCallTimeout() {
-        if (incomingCall || webRtcStarted || finalStatusWritten || isFinishing() || isDestroyed()) {
+        // connectingOrConnected(), not webRtcStarted: during the ICE-server lookup the call
+        // is already answered, and marking it missed here would replace a live call with
+        // the "did not answer" error screen.
+        if (incomingCall || connectingOrConnected() || finalStatusWritten
+                || isFinishing() || isDestroyed()) {
             return;
         }
         FirebaseCallRepository.markCallInviteStatus(this, callId, "missed")
                 .addOnSuccessListener(unused -> {
-                    if (webRtcStarted || finalStatusWritten || isFinishing() || isDestroyed()) {
+                    if (connectingOrConnected() || finalStatusWritten
+                            || isFinishing() || isDestroyed()) {
                         return;
                     }
                     finalStatusWritten = true;
@@ -755,7 +778,9 @@ public class VideoCallActivity extends ComponentActivity {
     }
 
     private void showOutgoingRingingState() {
-        if (incomingCall || webRtcStarted || finalStatusWritten) {
+        // Also blocked while starting, or a late "delivered" would restart the ringback
+        // tone over a call that has already moved to the connected stage.
+        if (incomingCall || connectingOrConnected() || finalStatusWritten) {
             return;
         }
         if (outgoingCallStateText != null) {
@@ -1056,7 +1081,12 @@ public class VideoCallActivity extends ComponentActivity {
     private void showConnectedCall() {
         stopWaitingButtonAnimations();
         stopOutgoingCallTones();
-        if (webRtcStarted) {
+        // webRtcStarted only becomes true once the ICE-server lookup resolves, which can
+        // take seconds. Without webRtcStarting this guard has a hole that wide: a second
+        // call would rebuild the stage with fresh renderers while the pending start still
+        // holds the old ones, and WebRTC would render into detached views for the rest of
+        // the call -- a connected call with permanently black video.
+        if (webRtcStarted || webRtcStarting) {
             return;
         }
         ensureConnectedCallTelecomRegistration();
@@ -1073,6 +1103,9 @@ public class VideoCallActivity extends ComponentActivity {
         connectedCallStage = null;
         connectedStatusPill = null;
         connectedStatusLabel = null;
+        // These belong to the waiting screen that removeAllViews() is about to discard.
+        outgoingCallStateText = null;
+        outgoingCallStatusText = null;
         callControlsVisible = false;
         root.removeAllViews();
 
@@ -1433,6 +1466,10 @@ public class VideoCallActivity extends ComponentActivity {
             }
             iceServerRequestResolved[0] = true;
             webRtcStarting = false;
+            Log.w(TAG, "ICE-server lookup did not answer in "
+                    + ICE_SERVER_LOOKUP_TIMEOUT_MILLIS
+                    + "ms; starting on STUN only. Calls between two symmetric NATs will"
+                    + " not connect without a relay.");
             startWebRtc(
                     remoteRenderer,
                     localRenderer,
@@ -1441,9 +1478,7 @@ public class VideoCallActivity extends ComponentActivity {
                     Collections.emptyList()
             );
         };
-        // Existing installations may not have the new callable deployed yet.
-        // Do not let its lookup delay a normally reachable direct call.
-        uiHandler.postDelayed(startWithStun, 2_000L);
+        uiHandler.postDelayed(startWithStun, ICE_SERVER_LOOKUP_TIMEOUT_MILLIS);
         FirebaseCallRepository.fetchTurnIceServers(this, iceServers -> {
             if (iceServerRequestResolved[0]) {
                 return;

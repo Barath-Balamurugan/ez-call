@@ -8,7 +8,7 @@ not use the doctor group-call workflow, Pi signaling backend, or Janus.
 ```text
 App name: EZ Call
 Package ID: com.ezcall.onetoone
-Version: 1.84 (85)
+Version: 2.03 (103)
 ```
 
 This application must use its own Firebase project and Firestore database. Do
@@ -156,9 +156,10 @@ The ten planned production improvements are tracked in
    firebase deploy --only functions
    ```
 
-The deployed rules require Firebase Authentication. Signed-in users can read
-calling profiles for local address-book matching but can write only their own
-profile. New profile creation also requires the profile phone number to match
+The deployed rules require Firebase Authentication. Signed-in users can read a
+calling profile by its phone number but cannot list the `users` collection;
+address-book matching goes through the `matchContacts` function. Users can write
+only their own profile. New profile creation also requires the profile phone number to match
 the SMS-verified phone number linked to the Firebase account. FCM tokens are
 private to `userDevices/{uid}`, and call invites plus
 WebRTC signaling are available only to the caller and callee UIDs recorded on
@@ -167,8 +168,24 @@ the invite.
 ## Build
 
 ```bash
-./gradlew lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
+
+Cloud Functions tests run separately:
+
+```bash
+cd functions && npm ci && npm test
+```
+
+The Firestore rules tests run against the emulator and need Java 21 and the
+Firebase CLI:
+
+```bash
+cd functions && npm run test:rules
+```
+
+GitHub Actions runs all three on every push and pull request
+(`.github/workflows/ci.yml`).
 
 The APK is generated at:
 
@@ -198,14 +215,31 @@ payload.
 
 ## Contacts access
 
-The app requests Android `READ_CONTACTS` permission. The main screen intersects
-phone numbers from the device address book with registered profiles in the
-Firestore `users` collection. It does not upload the device address book. If
+The app requests Android `READ_CONTACTS` permission. To find which contacts use
+EZ Call, it sends the phone numbers from the address book (not names or other
+contact details) to the `matchContacts` Cloud Function. The function compares
+them with registered profiles, returns only the matching profile IDs, and does
+not log or store the numbers. The app then listens only to those profiles. If
 permission is denied, no registered users are displayed or callable from the
 main screen.
 
 For production distribution, disclose contacts access in the privacy policy
-and complete the applicable Google Play Data safety declarations.
+and complete the applicable Google Play Data safety declarations. Contact
+phone numbers leave the device for this lookup, so declare them as collected
+and processed ephemerally.
+
+### Rolling out contact matching
+
+Builds before `matchContacts` read the whole `users` collection, which the
+current rules refuse. Deploy in this order so no installed app loses its
+contact list:
+
+1. Deploy the function: `firebase deploy --only functions`.
+2. Release the Android and iOS apps that use it.
+3. Once older installs have updated, deploy the rules:
+   `firebase deploy --only firestore:rules`.
+
+Until step 3, any signed-in user can still list every profile.
 
 ## Optional background ringing
 
@@ -215,6 +249,28 @@ support incoming calls and ringtone playback while the receiving app is open.
 True background/closed-app notifications require deploying that function or
 using another trusted server to send the high-priority FCM data message. Users
 must also allow Notifications on Android 13 and newer.
-# EZ Call
 
-> Current Android build: `1.63 (64)`.
+## TURN relay for reliable calls
+
+Direct WebRTC calls cannot traverse every Wi-Fi or mobile network: two peers
+behind symmetric or carrier-grade NAT need a relay. EZ Call uses Cloudflare
+Realtime TURN. The `getIceServers` callable mints one-hour relay credentials
+for signed-in users, and the Cloudflare API token never leaves the server.
+
+1. Create a Cloudflare Realtime TURN key and note its key ID and API token.
+2. Store both as Firebase secrets:
+
+   ```bash
+   firebase functions:secrets:set TURN_KEY_ID
+   firebase functions:secrets:set TURN_KEY_API_TOKEN
+   ```
+
+3. Deploy the functions:
+
+   ```bash
+   firebase deploy --only functions
+   ```
+
+Set both secrets before deploying. If the lookup fails or takes longer than
+8 seconds, the app starts the call on STUN only and logs a warning; calls
+between two restrictive networks will not connect in that state.

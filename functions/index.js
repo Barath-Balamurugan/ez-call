@@ -5,6 +5,7 @@ const {
 } = require("firebase-functions/v2/firestore");
 const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {defineSecret} = require("firebase-functions/params");
 const {
   canSendIncomingInvite,
   notificationFailedUpdate,
@@ -15,11 +16,20 @@ const {
   isPendingStatus,
   resolveCallTransition,
 } = require("./call-state");
+const {
+  MAX_CONTACT_NUMBERS,
+  PROFILE_MATCH_FIELDS,
+  contactIndex,
+  matchingProfileIds,
+} = require("./contact-match");
+const {fetchTurnIceServers} = require("./turn-credentials");
 
 admin.initializeApp();
 
 const CALL_INVITE_LIFETIME_MILLIS = 120_000;
 const MAX_CALL_ID_LENGTH = 180;
+const TURN_KEY_ID = defineSecret("TURN_KEY_ID");
+const TURN_KEY_API_TOKEN = defineSecret("TURN_KEY_API_TOKEN");
 
 function requiredString(value, fieldName, maxLength = 200) {
   const normalized = String(value || "").trim();
@@ -173,6 +183,55 @@ exports.createCallInvite = onCall({timeoutSeconds: 15}, async (request) => {
     });
     return {callId, status: "ringing", stateRevision: 0};
   });
+});
+
+exports.getIceServers = onCall(
+    {timeoutSeconds: 10, secrets: [TURN_KEY_ID, TURN_KEY_API_TOKEN]},
+    async (request) => {
+      if (!request.auth || !request.auth.uid) {
+        throw new HttpsError("unauthenticated", "Sign in before starting a call.");
+      }
+
+      try {
+        // Response shape is unchanged from the previous coturn implementation, so the
+        // Android client needs no matching release to pick this up.
+        return await fetchTurnIceServers(TURN_KEY_ID.value(), TURN_KEY_API_TOKEN.value());
+      } catch (error) {
+        // Without a relay, calls between two symmetric NATs cannot connect at all, so
+        // this is worth an error rather than a quiet fallback to STUN.
+        console.error("Could not mint TURN credentials", error);
+        throw new HttpsError("unavailable", "TURN relay credentials are unavailable.");
+      }
+    },
+);
+
+exports.matchContacts = onCall({timeoutSeconds: 30}, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", "Sign in before loading contacts.");
+  }
+  const phoneNumbers = (request.data || {}).phoneNumbers;
+  if (!Array.isArray(phoneNumbers) || phoneNumbers.length > MAX_CONTACT_NUMBERS) {
+    throw new HttpsError(
+        "invalid-argument",
+        `phoneNumbers must be an array of at most ${MAX_CONTACT_NUMBERS} numbers.`,
+    );
+  }
+
+  // The caller's address book is used only for this lookup: never log or store it.
+  const index = contactIndex(phoneNumbers);
+  if (index.exact.size === 0) {
+    return {profileIds: []};
+  }
+
+  // Firestore cannot match on the last ten digits, so this reads every profile
+  // (photos excluded) on each call. That is fine at the current size; past a few
+  // thousand users, store the ten-digit suffix on each profile and query it instead.
+  const snapshot = await admin.firestore()
+      .collection("users")
+      .select(...PROFILE_MATCH_FIELDS)
+      .get();
+  const profiles = snapshot.docs.map((doc) => ({id: doc.id, data: doc.data()}));
+  return {profileIds: matchingProfileIds(index, profiles, request.auth.uid)};
 });
 
 exports.transitionCallState = onCall({timeoutSeconds: 15}, async (request) => {
