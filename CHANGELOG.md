@@ -1,5 +1,9 @@
 # Change Log
 
+## Unreleased
+
+- iPhones now show "Missed video call" in place of the "Incoming video call" alert when the caller gives up. This is a Cloud Functions change; Android messages are unchanged.
+
 ## 2.03 - 2026-09-30
 
 - Stopped every signed-in user from being able to download all registered phone numbers and names. The app now sends its contacts' phone numbers to a new `matchContacts` Cloud Function, which returns only the matching profiles, and listens to just those. The Firestore rules no longer allow listing the `users` collection; deploy them only after this build is out (see README).

@@ -6,6 +6,7 @@ const {
 const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {defineSecret} = require("firebase-functions/params");
+const {incomingCallApns, missedCallApns} = require("./apns-payloads");
 const {
   canSendIncomingInvite,
   notificationFailedUpdate,
@@ -414,23 +415,7 @@ exports.sendIncomingCallInvite = onDocumentCreated("callInvites/{callId}", async
         priority: "high",
         ttl: 120000
       },
-      apns: {
-        headers: {
-          "apns-priority": "10",
-          "apns-push-type": "alert",
-          "apns-expiration": String(Math.floor(Date.now() / 1000) + 120)
-        },
-        payload: {
-          aps: {
-            alert: {
-              title: "Incoming video call",
-              body: `${callerName} is calling`
-            },
-            sound: "default",
-            category: "INCOMING_CALL"
-          }
-        }
-      },
+      apns: incomingCallApns(callId, callerName, Date.now()),
       data: messageData
     });
     const completedAtMillis = Date.now();
@@ -521,6 +506,9 @@ exports.sendCallStatusUpdate = onDocumentUpdated(
             priority: "high",
             ttl: 120000,
           },
+          // iOS never shows a data-only message, so without this the "Incoming
+          // video call" alert stays up after the caller gives up.
+          apns: missedCallApns(callId, callerName),
           data: {
             type: "call_status",
             status: pushedStatus,
