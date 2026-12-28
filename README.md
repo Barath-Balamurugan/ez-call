@@ -250,6 +250,27 @@ True background/closed-app notifications require deploying that function or
 using another trusted server to send the high-priority FCM data message. Users
 must also allow Notifications on Android 13 and newer.
 
+## Native ringing on iPhone
+
+iPhones ring like a phone call through Apple's call pushes, which FCM cannot
+send. `sendIncomingCallInvite` sends them to Apple directly and falls back to a
+normal notification if that fails. Android is unaffected.
+
+1. In the Canaan One Apple Developer account, create a key with Apple Push
+   Notifications service (APNs) enabled. Download the `.p8` file and note its
+   key ID. Apple allows the download only once.
+2. Upload the same key in Firebase under Project settings -> Cloud Messaging.
+3. Store it for the functions, then deploy:
+
+   ```bash
+   firebase functions:secrets:set APNS_KEY_ID
+   firebase functions:secrets:set APNS_PRIVATE_KEY --data-file path/to/AuthKey.p8
+   firebase deploy --only functions
+   ```
+
+Set both secrets before deploying; the deploy fails without them. Never commit
+the `.p8` file.
+
 ## TURN relay for reliable calls
 
 Direct WebRTC calls cannot traverse every Wi-Fi or mobile network: two peers

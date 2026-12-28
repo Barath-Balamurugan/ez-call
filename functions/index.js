@@ -7,6 +7,7 @@ const {HttpsError, onCall} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {defineSecret} = require("firebase-functions/params");
 const {incomingCallApns, missedCallApns} = require("./apns-payloads");
+const {sendVoipPush, voipRegistration} = require("./apns-voip");
 const {
   canSendIncomingInvite,
   notificationFailedUpdate,
@@ -31,6 +32,8 @@ const CALL_INVITE_LIFETIME_MILLIS = 120_000;
 const MAX_CALL_ID_LENGTH = 180;
 const TURN_KEY_ID = defineSecret("TURN_KEY_ID");
 const TURN_KEY_API_TOKEN = defineSecret("TURN_KEY_API_TOKEN");
+const APNS_KEY_ID = defineSecret("APNS_KEY_ID");
+const APNS_PRIVATE_KEY = defineSecret("APNS_PRIVATE_KEY");
 
 function requiredString(value, fieldName, maxLength = 200) {
   const normalized = String(value || "").trim();
@@ -341,7 +344,37 @@ exports.expireUnansweredCalls = onSchedule(
     },
 );
 
-exports.sendIncomingCallInvite = onDocumentCreated("callInvites/{callId}", async (event) => {
+/**
+ * Rings an iPhone through Apple's call push. Returns null when the phone cannot be rung
+ * that way, so the caller can fall back to an ordinary notification.
+ */
+async function ringIphone(deviceDoc, messageData, expiresAtMillis) {
+  const registration = voipRegistration(deviceDoc.data());
+  if (!registration) {
+    return null;
+  }
+  try {
+    const apnsId = await sendVoipPush(
+        registration,
+        {...messageData, expiresAtMillis: String(expiresAtMillis)},
+        expiresAtMillis,
+        {keyId: APNS_KEY_ID.value(), privateKey: APNS_PRIVATE_KEY.value()},
+    );
+    return `voip:${apnsId}`;
+  } catch (error) {
+    console.error("Call push failed; sending a notification instead", messageData.callId, error);
+    if (error.deadToken) {
+      await deviceDoc.ref.update({voip: admin.firestore.FieldValue.delete()})
+          .catch((cleanupError) => console.warn("Could not clear a dead call token", cleanupError));
+    }
+    return null;
+  }
+}
+
+exports.sendIncomingCallInvite = onDocumentCreated({
+  document: "callInvites/{callId}",
+  secrets: [APNS_KEY_ID, APNS_PRIVATE_KEY],
+}, async (event) => {
   const triggerStartedAtMillis = Date.now();
   const invite = event.data && event.data.data();
   if (!invite || invite.type !== "video_call") {
@@ -409,7 +442,10 @@ exports.sendIncomingCallInvite = onDocumentCreated("callInvites/{callId}", async
   };
 
   try {
-    const messageId = await admin.messaging().send({
+    const expiresAtMillis = Number(invite.expiresAtMillis || 0) ||
+      Date.now() + CALL_INVITE_LIFETIME_MILLIS;
+    const voipMessageId = await ringIphone(deviceDoc, messageData, expiresAtMillis);
+    const messageId = voipMessageId || await admin.messaging().send({
       token: fcmToken,
       android: {
         priority: "high",

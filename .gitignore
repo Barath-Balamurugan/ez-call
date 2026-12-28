@@ -14,5 +14,6 @@ firestore-debug.log
 functions/.env*
 functions/node_modules/
 *service-account*.json
+*.p8
 *.iml
 .DS_Store
