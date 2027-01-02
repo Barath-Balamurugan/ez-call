@@ -3,6 +3,7 @@
 ## Unreleased
 
 - iPhones now show "Missed video call" in place of the "Incoming video call" alert when the caller gives up. This is a Cloud Functions change; Android messages are unchanged.
+- iPhones can ring like a phone call, even when EZ Call is closed. `sendIncomingCallInvite` now sends Apple a call push for iPhones that support it. This needs the `APNS_KEY_ID` and `APNS_PRIVATE_KEY` secrets before the next functions deploy (see README).
 
 ## 2.03 - 2026-09-30
 
