@@ -120,7 +120,10 @@ public class MemoryCallsFirebaseMessagingService extends FirebaseMessagingServic
         Intent intent = new Intent(this, VideoCallActivity.class);
         intent.putExtra(MainActivity.EXTRA_NAME, callerName);
         intent.putExtra(MainActivity.EXTRA_PHONE_NUMBER, callerPhoneNumber);
-        intent.putExtra(MainActivity.EXTRA_PHOTO_BASE64, callerPhotoBase64);
+        intent.putExtra(
+                MainActivity.EXTRA_PHOTO_BASE64,
+                ProfilePhotoUtils.forIntent(callerPhotoBase64)
+        );
         intent.putExtra(MainActivity.EXTRA_CALL_ID, callId);
         intent.putExtra(MainActivity.EXTRA_INCOMING_CALL, true);
         intent.putExtra(MainActivity.EXTRA_INCOMING_NOTIFICATION_ID, notificationId);

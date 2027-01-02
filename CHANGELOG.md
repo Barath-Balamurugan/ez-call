@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed a crash when calling, or being called by, someone with a large profile photo. The full photo was passed to the call screen and could exceed Android's 1 MB limit; oversized photos are now shrunk first.
 - iPhones now show "Missed video call" in place of the "Incoming video call" alert when the caller gives up. This is a Cloud Functions change; Android messages are unchanged.
 - iPhones can ring like a phone call, even when EZ Call is closed. `sendIncomingCallInvite` now sends Apple a call push for iPhones that support it. This needs the `APNS_KEY_ID` and `APNS_PRIVATE_KEY` secrets before the next functions deploy (see README).
 

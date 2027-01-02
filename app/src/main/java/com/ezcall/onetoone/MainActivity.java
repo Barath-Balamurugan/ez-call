@@ -849,7 +849,7 @@ public class MainActivity extends Activity {
         intent.putExtra(EXTRA_NAME, log.name);
         intent.putExtra(EXTRA_UID, log.uid);
         intent.putExtra(EXTRA_PHONE_NUMBER, log.phoneNumber);
-        intent.putExtra(EXTRA_PHOTO_BASE64, log.photoBase64);
+        intent.putExtra(EXTRA_PHOTO_BASE64, ProfilePhotoUtils.forIntent(log.photoBase64));
         intent.putExtra(EXTRA_CALL_ID, callIdForPhoneNumber(log.phoneNumber));
         startActivity(intent);
     }
