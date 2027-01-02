@@ -5,10 +5,17 @@ import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+
 final class ProfilePhotoUtils {
     private static final String TAG = "ProfilePhotoUtils";
     private static final int MAX_BASE64_CHARS = 600_000;
     private static final int MAX_DECODED_SIDE = 1024;
+    // Android crashes the app when an Intent nears 1 MB, and each character takes two
+    // bytes there. Profiles may hold photos of up to 600,000 characters.
+    private static final int MAX_INTENT_BASE64_CHARS = 150_000;
+    private static final int INTENT_PHOTO_SIDE = 480;
+    private static final int INTENT_PHOTO_JPEG_QUALITY = 75;
 
     private ProfilePhotoUtils() {
     }
@@ -54,6 +61,40 @@ final class ProfilePhotoUtils {
             Log.w(TAG, "Could not decode profile photo", error);
             return null;
         }
+    }
+
+    static boolean fitsInIntent(String encodedPhoto) {
+        return encodedPhoto.length() <= MAX_INTENT_BASE64_CHARS;
+    }
+
+    /** The photo to put in an Intent: unchanged when small, otherwise a smaller copy. */
+    static String forIntent(String value) {
+        String encodedPhoto = sanitizeBase64(value);
+        if (fitsInIntent(encodedPhoto)) {
+            return encodedPhoto;
+        }
+        Bitmap decoded = decodeBase64(encodedPhoto);
+        if (decoded == null) {
+            return "";
+        }
+        float scale = Math.min(
+                1f,
+                INTENT_PHOTO_SIDE / (float) Math.max(decoded.getWidth(), decoded.getHeight())
+        );
+        Bitmap scaled = Bitmap.createScaledBitmap(
+                decoded,
+                Math.max(1, Math.round(decoded.getWidth() * scale)),
+                Math.max(1, Math.round(decoded.getHeight() * scale)),
+                true
+        );
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        scaled.compress(Bitmap.CompressFormat.JPEG, INTENT_PHOTO_JPEG_QUALITY, output);
+        if (scaled != decoded) {
+            scaled.recycle();
+        }
+        decoded.recycle();
+        String smaller = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+        return fitsInIntent(smaller) ? smaller : "";
     }
 
     private static int sampleSize(int width, int height) {
